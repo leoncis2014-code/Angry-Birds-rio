@@ -1,0 +1,23 @@
+ANGRY BIRDS RIO PARA PS2 - ETAPA 1.1
+Novedades: puntero (manita original), mouse USB, teclado USB, nombre de jugador (se pide al iniciar y se guarda en la memory card),
+lista de niveles (20 botones) y el nivel 2 jugable.
+
+COMO SUBIRLO (en el repositorio NUEVO de Angry Birds, el mismo de la etapa 1)
+1) Descomprime este zip en tu PC.
+2) En el repositorio: "Add file" > "Upload files". Arrastra TODOS los archivos de esta carpeta JUNTOS (son 10, sin contar este leeme):
+   Makefile, ps2_main.cpp, game.cpp, game.h, ab_niveles.h, ab_sprites.h, ab_atlas.raw, ab_font.raw, ab_front.raw, ab_bg.raw
+   Los que ya existian se reemplazan solos. Escribe "etapa 1.1" y toca "Commit changes".
+3) (Opcional, para ordenar) Ya no se usan: ab_level1.h y ab_msgs.raw. Podes borrarlos: abri cada uno, icono del tacho, "Commit changes".
+   No toques los demas archivos (ab_back.raw, ab_mid.raw, ab_title.raw, ab_levels.raw ni compilar.yml): siguen igual.
+4) Pestana "Actions": cuando termine con la tilde verde, baja "angrybirds-elf" y proba el angrybirds.elf.
+   Si falla, pegame las ultimas lineas del error.
+
+COMO SE USA
+- La primera vez pide tu nombre (hasta 12 caracteres): con el mando (cruceta/palanca mueven, X elige, O borra, START = LISTO),
+  con el mouse (clic en las teclas) o escribiendo con un teclado USB (Enter confirma, Retroceso borra).
+- El nombre y las estrellas se guardan en la memory card de la ranura 1, carpeta ANGRYBIRDSRIO (archivo jugador.dat).
+  Esa carpeta no tiene icono propio todavia. Sin memory card el juego anda igual, pero te pide el nombre cada vez.
+- Mouse USB: enchufalo antes de abrir el juego. La manito aparece al mover el mouse. Clic en los botones y las tarjetas.
+  En el nivel: apreta sobre el pajaro de la honda, arrastra hacia atras y suelta para lanzar. Arrastrar en un lugar vacio mueve la camara.
+- Mando: igual que antes (palanca izquierda apunta, X lanza, R1/L1 camara, START sale). En la lista de niveles: cruceta + X.
+- El nivel 2 se abre al ganar el nivel 1 (como en el original). Los niveles 3 a 20 siguen con candado.

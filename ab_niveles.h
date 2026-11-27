@@ -1,0 +1,73 @@
+// Niveles del juego (datos del XML original). Generado por gen_assets_ab.py
+#pragma once
+#include "ab_sprites.h"
+struct LvItem { int kind; int spr; float x, y, angle, hw, hh; };
+struct LvDef { int count; const LvItem* items; float fp[2], bp[2]; };
+static const LvItem LV1[] = {
+  { 0, SPR_HARD_BOX_S, 72.0f, 483.0f, 0.0f, 33.0f, 22.0f },
+  { 0, SPR_HARD_BOX_S, 136.0f, 483.0f, 0.0f, 33.0f, 22.0f },
+  { 0, SPR_HARD_BOX_S, 201.0f, 483.0f, 0.0f, 33.0f, 22.0f },
+  { 0, SPR_HARD_BOX_S, 166.0f, 440.0f, 0.0f, 33.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_RIGHT, 790.0f, 485.8f, -90.0f, 22.0f, 22.0f },
+  { 2, SPR_WOOD_BOX_B, 961.5f, 474.85f, 0.0f, 33.0f, 33.0f },
+  { 2, SPR_HARD_BOX_B, 1030.75f, 474.8f, 0.0f, 33.0f, 33.0f },
+  { 2, SPR_WOOD_BOX_S, 970.6f, 419.7f, 0.0f, 22.0f, 22.0f },
+  { 2, SPR_WOOD_BOX_S, 1016.9f, 419.65f, 0.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_RIGHT, 968.95f, 375.55f, -180.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_TILE, 1016.95f, 375.5f, 0.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_TOP, 994.25f, 331.35f, 0.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_TILE, 994.45f, 287.25f, 0.0f, 22.0f, 22.0f },
+  { 3, SPR_WOOD_90_10, 995.0f, 259.05f, 0.0f, 60.0f, 6.0f },
+  { 6, SPR_CAGE_BIRDS_2, 993.95f, 212.9f, 0.0f, 22.0f, 40.0f },
+  { 6, SPR_CAGE_BIRDS_5, 949.3f, 231.05f, 0.0f, 22.0f, 22.0f },
+  { 6, SPR_CAGE_BIRDS_6, 1039.45f, 230.8f, 0.0f, 22.0f, 22.0f },
+  { 6, SPR_CAGE_BIRDS_4, 949.45f, 186.9f, 0.0f, 22.0f, 22.0f },
+  { 6, SPR_CAGE_BIRDS_3, 1039.3f, 186.65f, 0.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_RIGHT, 1281.95f, 485.8f, 0.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_TOP, 1234.95f, 485.85f, 0.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_TILE, 1188.95f, 485.8f, 0.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_TILE, 1256.9f, 441.7f, 0.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_TOP, 1210.95f, 441.7f, 0.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_LEFT, 1233.0f, 397.55f, 0.0f, 22.0f, 22.0f },
+  { 7, SPR_RED_BIRD, 147.0f, 403.0f, 0.0f, 15.0f, 15.0f },
+  { 7, SPR_RED_BIRD, 116.0f, 446.0f, 0.0f, 15.0f, 15.0f },
+  { 7, SPR_RED_BIRD, 86.0f, 446.0f, 0.0f, 15.0f, 15.0f },
+  { 7, SPR_RED_BIRD, 56.0f, 446.0f, 0.0f, 15.0f, 15.0f },
+};
+static const LvItem LV2[] = {
+  { 0, SPR_HARD_BOX_S, 78.0f, 484.0f, 0.0f, 33.0f, 22.0f },
+  { 0, SPR_HARD_BOX_B, 145.0f, 474.0f, 0.0f, 33.0f, 33.0f },
+  { 0, SPR_HARD_BOX_B, 211.0f, 474.0f, 0.0f, 33.0f, 33.0f },
+  { 0, SPR_HARD_LOOP_B, 210.0f, 409.0f, 0.0f, 33.0f, 33.0f },
+  { 7, SPR_RED_BIRD, 189.0f, 361.0f, 0.0f, 15.0f, 15.0f },
+  { 7, SPR_RED_BIRD, 158.0f, 426.0f, 0.0f, 15.0f, 15.0f },
+  { 7, SPR_RED_BIRD, 124.0f, 426.0f, 0.0f, 15.0f, 15.0f },
+  { 1, SPR_PAGE_BOX_TILE, 976.95f, 485.8f, 0.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_TOP, 1023.45f, 485.8f, 0.0f, 22.0f, 22.0f },
+  { 2, SPR_WOOD_BOX_S, 1069.7f, 485.85f, 0.0f, 22.0f, 22.0f },
+  { 2, SPR_WOOD_BOX_S, 1116.8f, 485.8f, 90.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_TOP, 1171.45f, 485.8f, 0.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_TILE, 1231.8f, 485.8f, 0.0f, 22.0f, 22.0f },
+  { 2, SPR_WOOD_BOX_B, 1287.45f, 474.8f, 0.0f, 33.0f, 33.0f },
+  { 2, SPR_WOOD_BOX_B, 1288.1f, 408.65f, 0.0f, 33.0f, 33.0f },
+  { 1, SPR_PAGE_BOX_TOP, 1231.95f, 441.65f, 0.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_TILE, 1187.55f, 441.6f, 0.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_TOP, 1003.05f, 441.55f, 0.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_LEFT, 1048.8f, 441.65f, 0.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_RIGHT, 1095.4f, 441.65f, 0.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_TILE, 1070.0f, 397.5f, 0.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_TILE, 1232.0f, 397.5f, 0.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_TILE, 1187.55f, 397.4f, 0.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_RIGHT, 1290.85f, 353.45f, 0.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_LEFT, 1206.45f, 353.3f, 0.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_TILE, 1232.55f, 309.55f, 9.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_TILE, 1279.95f, 309.35f, 0.0f, 22.0f, 22.0f },
+  { 1, SPR_PAGE_BOX_TOP, 1255.0f, 265.2f, 0.0f, 22.0f, 22.0f },
+  { 6, SPR_CAGE_BIRDS_1, 1072.95f, 337.35f, 0.0f, 51.0f, 38.0f },
+  { 6, SPR_CAGE_BIRDS_4, 1255.95f, 221.05f, 0.0f, 22.0f, 22.0f },
+};
+static const LvDef LEVELS[] = {
+  { (int)(sizeof(LV1) / sizeof(LvItem)), LV1, { 160.0f, 340.0f }, { 180.0f, 332.0f } },
+  { (int)(sizeof(LV2) / sizeof(LvItem)), LV2, { 200.0f, 300.0f }, { 220.0f, 292.0f } }
+};
+#define NUM_LEVELS 2
