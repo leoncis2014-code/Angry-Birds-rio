@@ -1,0 +1,22 @@
+ANGRY BIRDS RIO PARA PS2 - ETAPA 1.2
+Novedades: titulo sin los textos de Rovio, Opciones (sonido, musica, modo clasico/consola, diagnostico USB),
+modo clasico (manita movida con la palanca), disquete para guardar (SIN autoguardado).
+
+COMO SUBIRLO (mismo repositorio, rama donde ya subiste todo)
+1) Descomprime este zip.
+2) "Add file" > "Upload files": arrastra los 4 archivos JUNTOS: ps2_main.cpp, ab_sprites.h, ab_atlas.raw, ab_title.raw.
+   Se reemplazan solos. Escribe "etapa 1.2" y "Commit changes". No toques nada mas (compilar/main.yml tampoco).
+3) "Actions": espera la tilde verde y baja "angrybirds-elf". Si falla, pegame las ultimas lineas del error.
+
+COMO FUNCIONA EL GUARDADO
+- Al iniciar, el juego busca la memory card (ranura 1). Si hay una partida, la carga sola (nombre, estrellas y opciones).
+- NO guarda nada solo. Para guardar: en la pantalla de inicio toca el DISQUETE (arriba a la derecha) o apreta CUADRADO,
+  y responde SI. Si apagas la consola sin hacerlo, lo jugado en esa sesion se pierde.
+- Si no habia partida guardada, el disquete pregunta si crear una nueva en la memory card.
+- Las partidas de la etapa 1.1 se siguen leyendo.
+
+OPCIONES (ruedita del titulo, o TRIANGULO)
+- Sonido y Musica: SI/NO (todavia no hay audio; la eleccion se guarda con el disquete).
+- Modo: CONSOLA (mando, como antes) o CLASICO (la manito: se mueve con la palanca izquierda o la cruceta y X hace clic;
+  en el nivel, mantene X sobre el pajaro, arrastra y suelta). El mouse USB funciona en los dos modos si la consola lo detecta.
+- Diagnostico USB: muestra si cargaron los modulos USB y si detecta el mouse y el teclado.

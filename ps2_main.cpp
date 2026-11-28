@@ -85,41 +85,46 @@ static void text(const char* s, float x, float y, float sc, bool center = false)
     for (; *s; s++) { int c = (unsigned char)*s; if (c < 32 || c > 126) c = '?'; glyph(c - 32, x, y, sc); x += glyphAdv(c - 32) * sc; }
 }
 
-// ---------------------------------------------------------------- guardado en la memory card (ranura 1): nombre del jugador y estrellas por nivel
-struct SaveData { char magic[4]; int version; char name[16]; unsigned char stars[20]; };
-static SaveData sv; static bool mcOK = false;
+// ---------------------------------------------------------------- guardado en la memory card (ranura 1)
+// NO hay autoguardado: todo vive en memoria y solo se escribe cuando el jugador toca el disquete.
+struct SaveData { char magic[4]; int version; char name[16]; unsigned char stars[20]; unsigned char opts[4]; };   // opts: 0 sonido, 1 musica, 2 modo (0 consola, 1 clasico)
+static SaveData sv; static bool mcOK = false, hasCardSave = false, dirty = false;
 enum { FIO_RD = 0x0001, FIO_WR = 0x0002, FIO_CREAT = 0x0200, FIO_TRUNC = 0x0400 };
 static int mcResult() { int cmd = 0, res = 0; mcSync(0, &cmd, &res); return res; }
-static void saveClear() { memset(&sv, 0, sizeof(sv)); memcpy(sv.magic, "ABR1", 4); sv.version = 1; }
-static void saveInit() {
-    saveClear();
-    if (mcInit(MC_TYPE_MC) < 0) return;
+static void saveClear() { memset(&sv, 0, sizeof(sv)); memcpy(sv.magic, "ABR1", 4); sv.version = 2; sv.opts[0] = 1; sv.opts[1] = 1; sv.opts[2] = 0; }
+static bool cardPresent() {                                    // 0 o -1: hay tarjeta; menos de -1: no hay o no esta formateada
     int type = 0, freeKb = 0, fmt = 0;
     mcGetInfo(0, 0, &type, &freeKb, &fmt);
-    int r = mcResult();
-    mcOK = (r >= -1);                              // 0 o -1: hay tarjeta; menos de -1: no hay o no esta formateada
+    return mcResult() >= -1;
 }
-static bool saveLoad() {
+static void saveInit() { saveClear(); if (mcInit(MC_TYPE_MC) < 0) return; mcOK = cardPresent(); }
+static bool saveLoad() {                                       // acepta partidas de la 1.1 (44 bytes) y de la 1.2 (48 bytes)
     if (!mcOK) return false;
     mcOpen(0, 0, "ANGRYBIRDSRIO/jugador.dat", FIO_RD);
     int fd = mcResult();
     if (fd < 0) return false;
-    SaveData tmp; memset(&tmp, 0, sizeof(tmp));
-    mcRead(fd, &tmp, sizeof(tmp)); int n = mcResult();
+    unsigned char buf[64]; memset(buf, 0, sizeof(buf));
+    mcRead(fd, buf, (int)sizeof(buf)); int n = mcResult();
     mcClose(fd); mcResult();
-    if (n != (int)sizeof(tmp) || memcmp(tmp.magic, "ABR1", 4) != 0) return false;
-    tmp.name[15] = 0; sv = tmp; return true;
+    if (n < 44 || memcmp(buf, "ABR1", 4) != 0) return false;
+    SaveData tmp; saveClear(); tmp = sv; memcpy(&tmp, buf, 44);
+    if (n >= (int)sizeof(SaveData) && tmp.version >= 2) memcpy(tmp.opts, buf + 44, 4); else { tmp.opts[0] = 1; tmp.opts[1] = 1; tmp.opts[2] = 0; }
+    tmp.version = 2; tmp.name[15] = 0; sv = tmp; return true;
 }
 static bool saveWrite() {
+    mcOK = cardPresent();
     if (!mcOK) return false;
     mcMkDir(0, 0, "ANGRYBIRDSRIO"); mcResult();                    // si ya existe da error y no importa
     mcOpen(0, 0, "ANGRYBIRDSRIO/jugador.dat", FIO_WR | FIO_CREAT | FIO_TRUNC);
     int fd = mcResult();
     if (fd < 0) return false;
-    mcWrite(fd, &sv, (int)sizeof(sv)); mcResult();
+    mcWrite(fd, &sv, (int)sizeof(sv)); int w = mcResult();
     mcClose(fd); mcResult();
-    return true;
+    return w == (int)sizeof(sv);
 }
+// aviso corto en pantalla
+static char toastTxt[48]; static float toastT = 0;
+static void toast(const char* t) { snprintf(toastTxt, sizeof(toastTxt), "%s", t); toastT = 2.5f; }
 
 // ---------------------------------------------------------------- entrada: mando, mouse USB y teclado USB
 struct Pad { unsigned btn = 0, edge = 0; float lx = 0, ly = 0, rx = 0; float dx = 0, dy = 0; };
@@ -143,17 +148,25 @@ static void readPad(Pad& pad) {
     pad = np;
 }
 struct Mouse { bool active = false; float x = 320, y = 224; float dx = 0, dy = 0; bool down = false, pressed = false, released = false; };
-static Mouse mouse;
-static void readMouse() {
-    PS2MouseData d; memset(&d, 0, sizeof(d));
-    PS2MouseRead(&d);
-    bool was = mouse.down; bool now = (d.buttons & PS2MOUSE_BTN1) != 0;
-    mouse.dx = (float)d.x; mouse.dy = (float)d.y;
-    if (d.x != 0 || d.y != 0 || d.buttons != 0) mouse.active = true;               // el puntero aparece cuando se mueve o se hace clic
-    mouse.x += mouse.dx; mouse.y += mouse.dy;
+static Mouse mouse; static bool mouseBtn = false;
+// real: mouse USB (si hay). classic: modo clasico = la manito tambien se mueve con la palanca izquierda / cruceta y X hace clic
+static void readMouse(bool have, bool classic, const Pad& pad) {
+    float ddx = 0, ddy = 0; bool now = false;
+    if (have) {
+        PS2MouseData d; memset(&d, 0, sizeof(d)); PS2MouseRead(&d);
+        ddx = (float)d.x; ddy = (float)d.y; now = (d.buttons & PS2MOUSE_BTN1) != 0;
+        if (d.x != 0 || d.y != 0 || d.buttons != 0) mouse.active = true;               // el puntero aparece cuando se mueve o se hace clic
+    }
+    if (classic) {
+        mouse.active = true;
+        float sx_ = pad.lx != 0 ? pad.lx : pad.dx, sy_ = pad.ly != 0 ? pad.ly : pad.dy;
+        ddx += sx_ * 7.f; ddy += sy_ * 7.f; if (pad.btn & PAD_CROSS) now = true;
+    }
+    bool was = mouse.down;
+    mouse.dx = ddx; mouse.dy = ddy; mouse.x += ddx; mouse.y += ddy;
     mouse.x = fminf(fmaxf(mouse.x, 0.f), SW - 1.f);
     mouse.y = fminf(fmaxf(mouse.y, 0.f), SH - 1.f);
-    mouse.down = now; mouse.pressed = now && !was; mouse.released = !now && was;
+    mouse.down = now; mouse.pressed = now && !was; mouse.released = !now && was; (void)mouseBtn;
 }
 static char keyQ[32]; static int keyN = 0;
 static void readKeys() {
@@ -190,19 +203,21 @@ static void drawLevel(const Game& g) {
 }
 // cartel de fin de nivel: devuelve 1 = continuar, 2 = reintentar (por clic), 0 = nada
 static const float END_X1 = 150, END_Y1 = 96, END_X2 = 490, END_Y2 = 340;
-static void drawEnd(const Game& g) {
+static void drawEnd(const Game& g, bool classic) {
     float k = g.phaseT < 0.4f ? g.phaseT / 0.4f : 1.f;
     rect(0, 0, SW, SH, rgba(0, 0, 0, (int)(0x50 * k)));
     rect(END_X1, END_Y1, END_X2, END_Y2, rgba(10, 20, 50, (int)(0x68 * k)));
     text(g.phase == PH_WIN ? "NIVEL COMPLETADO" : "NIVEL FALLIDO", 320, 118, 1.5f, true);
     if (g.phase == PH_WIN) for (int i = 0; i < 3; i++) glyph(i < g.stars ? 95 : 96, 320 - 3 * 40 / 2.f + i * 40.f, 170, 1.8f);
-    text("X: CONTINUAR", 320, 262, 1.1f, true); text("TRIANGULO: REINTENTAR", 320, 296, 1.1f, true);
+    text(classic ? "CONTINUAR" : "X: CONTINUAR", 320, 262, 1.1f, true); text(classic ? "REINTENTAR" : "TRIANGULO: REINTENTAR", 320, 296, 1.1f, true);
 }
 
 // ---------------------------------------------------------------- pantallas
-enum Screen { S_NAME, S_TITLE, S_LEVELS, S_LIST, S_GAME };
+enum Screen { S_NAME, S_TITLE, S_LEVELS, S_LIST, S_OPTIONS, S_GAME };
 static const float LIST_X0 = 150.f, LIST_DX = 100.f, LIST_Y0 = 95.f, LIST_DY = 88.f;      // centros de los botones de la lista (5 x 4)
 static const float PLAY_CX = 335.f, PLAY_CY = 290.f, PLAY_R = 75.f;                       // boton "jugar" del titulo (dibujado en la imagen)
+static const float GEAR_CX = 600.f, GEAR_CY = 392.f, GEAR_R = 36.f;                       // ruedita de opciones (dibujada en la imagen)
+static const float DISK_CX = 596.f, DISK_CY = 42.f, DISK_R = 26.f;                        // disquete (guardar)
 static const float BACK_CX = 66.f, BACK_CY = 383.f, BACK_R = 32.f;                        // boton naranja de volver
 static bool levelOpen(int i) { return i < NUM_LEVELS && (i == 0 || sv.stars[i - 1] > 0); }
 
@@ -217,10 +232,10 @@ static void keyCenter(int r, int c, float& x, float& y) {
 static char keyChar(int r, int c) { char ch = KROWS[r][c]; if (lower && ch >= 'A' && ch <= 'Z') ch = (char)(ch + 32); return ch; }
 static void nameAdd(char ch) { if (nameLen < 12 && ch >= 32 && ch <= 126) { nameBuf[nameLen++] = ch; nameBuf[nameLen] = 0; } }
 static void nameDel() { if (nameLen > 0) nameBuf[--nameLen] = 0; }
-static bool nameDone() {                                                                           // LISTO: guarda el nombre
+static bool nameDone() {                                                                           // LISTO: el nombre queda en memoria (se guarda solo con el disquete)
     int a = 0; while (a < nameLen && nameBuf[a] == ' ') a++;
     if (a >= nameLen) return false;
-    memset(sv.name, 0, sizeof(sv.name)); strncpy(sv.name, nameBuf + a, 15); saveWrite(); return true;
+    memset(sv.name, 0, sizeof(sv.name)); snprintf(sv.name, sizeof(sv.name), "%s", nameBuf + a); dirty = true; return true;
 }
 static const char* SPECIAL[4] = { "Aa", "ESPACIO", "BORRAR", "LISTO" };
 static void pressKey(int r, int c, bool& done) {
@@ -230,7 +245,7 @@ static void pressKey(int r, int c, bool& done) {
     else if (c == 2) nameDel();
     else done = nameDone();
 }
-static void drawName(const Mouse& m, int hr, int hc) {
+static void drawName(int hr, int hc, bool classic) {
     text("ESCRIBI TU NOMBRE", 320, 60, 1.5f, true);
     rect(150, 104, 490, 148, rgba(10, 20, 50, 0x70));
     text(nameBuf, 160, 112, 1.3f); float cw = textW(nameBuf, 1.3f); rect(160 + cw + 2, 138, 160 + cw + 16, 141, WHITE);
@@ -240,8 +255,49 @@ static void drawName(const Mouse& m, int hr, int hc) {
         char t[12]; if (r < 4) { t[0] = keyChar(r, c); t[1] = 0; } else snprintf(t, sizeof(t), "%s", SPECIAL[c]);
         text(t, cx, cy - 10, r < 4 ? 1.f : 0.9f, true);
     }
-    text("X: ELEGIR   O: BORRAR   START: LISTO", 320, 392, 0.8f, true);
-    (void)m;
+    text(classic ? "CLIC: ELEGIR   O: BORRAR   START: LISTO" : "X: ELEGIR   O: BORRAR   START: LISTO", 320, 392, 0.8f, true);
+}
+
+// ---- pregunta Si / No (disquete)
+static int dlg = 0, dlgSel = 0;                                                               // 0 ninguna, 1 crear partida nueva, 2 guardar
+static const float DB_Y1 = 238.f, DB_Y2 = 276.f;
+static void drawDialog() {
+    rect(0, 0, SW, SH, rgba(0, 0, 0, 0x50)); rect(130, 150, 510, 300, rgba(10, 20, 50, 0x78));
+    if (dlg == 1) { text("CREAR UNA PARTIDA NUEVA", 320, 168, 1.2f, true); text("EN LA MEMORY CARD?", 320, 196, 1.2f, true); }
+    else { text("GUARDAR EL PROGRESO", 320, 168, 1.2f, true); text("EN LA MEMORY CARD?", 320, 196, 1.2f, true); }
+    rect(190, DB_Y1, 300, DB_Y2, dlgSel == 0 ? rgba(255, 190, 40, 0x90) : rgba(60, 80, 120, 0x80)); text("SI", 245, DB_Y1 + 6, 1.2f, true);
+    rect(340, DB_Y1, 450, DB_Y2, dlgSel == 1 ? rgba(255, 190, 40, 0x90) : rgba(60, 80, 120, 0x80)); text("NO", 395, DB_Y1 + 6, 1.2f, true);
+}
+static void openDisk() {                                                                      // toca el disquete
+    mcOK = cardPresent();
+    if (!mcOK) { toast("NO HAY MEMORY CARD"); return; }
+    hasCardSave = hasCardSave || false; dlg = hasCardSave ? 2 : 1; dlgSel = 0;
+}
+static void answerDialog(bool yes) {
+    int kind = dlg; dlg = 0;
+    if (!yes) return;
+    if (saveWrite()) { hasCardSave = true; dirty = false; toast(kind == 1 ? "PARTIDA CREADA Y GUARDADA" : "PROGRESO GUARDADO"); }
+    else toast("NO SE PUDO GUARDAR");
+}
+
+// ---- opciones
+static const float OPT_X1 = 110.f, OPT_X2 = 530.f, OPT_Y0 = 100.f, OPT_DY = 56.f, OPT_H = 44.f;
+static void drawOptions(int sel, bool classic, bool okUsb, bool okMouse, bool haveMouse, int nMouse, bool okKbd, bool haveKbd) {
+    text("OPCIONES", 320, 30, 1.7f, true);
+    const char* label[3] = { "SONIDO", "MUSICA", "MODO" };
+    for (int i = 0; i < 3; i++) {
+        float y = OPT_Y0 + i * OPT_DY; rect(OPT_X1, y, OPT_X2, y + OPT_H, i == sel ? rgba(255, 190, 40, 0x80) : rgba(10, 20, 50, 0x70));
+        text(label[i], OPT_X1 + 14, y + 10, 1.2f);
+        const char* v = i < 2 ? (sv.opts[i] ? "SI" : "NO") : (sv.opts[2] ? "CLASICO (MANITO)" : "CONSOLA (MANDO)");
+        text(v, OPT_X2 - 14 - textW(v, 1.2f), y + 10, 1.2f);
+    }
+    char l1[64], l2[64], l3[64];
+    snprintf(l1, sizeof(l1), "USB: %s", okUsb ? "CARGADO" : "NO CARGO");
+    snprintf(l2, sizeof(l2), "MOUSE: %s", !okMouse ? "MODULO NO CARGO" : (!haveMouse ? "NO INICIO" : (nMouse > 0 ? "DETECTADO" : "NO DETECTADO")));
+    snprintf(l3, sizeof(l3), "TECLADO: %s", !okKbd ? "MODULO NO CARGO" : (haveKbd ? "LISTO" : "NO INICIO"));
+    rect(110, 276, 530, 356, rgba(10, 20, 50, 0x60)); text("DIAGNOSTICO USB", 320, 280, 0.8f, true);
+    text(l1, 124, 304, 0.8f); text(l2, 124, 322, 0.8f); text(l3, 124, 340, 0.8f);
+    text(classic ? "CLIC: CAMBIAR   O: VOLVER" : "ARRIBA/ABAJO: ELEGIR   X: CAMBIAR   O: VOLVER", 320, 372, 0.75f, true);
 }
 
 int main(int, char**) {
@@ -257,7 +313,7 @@ int main(int, char**) {
     bool haveMouse = okMouse && (PS2MouseInit() >= 0), haveKbd = okKbd && (PS2KbdInit() >= 0);
     if (haveMouse) PS2MouseSetReadMode(PS2MOUSE_READMODE_DIFF);
     if (haveKbd) { PS2KbdSetReadmode(PS2KBD_READMODE_NORMAL); PS2KbdSetBlockingMode(PS2KBD_NONBLOCKING); }
-    saveInit(); bool hadSave = saveLoad();
+    saveInit(); hasCardSave = saveLoad();                       // si hay una partida guardada se carga sola; NO se guarda nada solo
     gs = gsKit_init_global(); gs->PrimAlphaEnable = GS_SETTING_ON; gs->ZBuffering = GS_SETTING_OFF; gs->DoubleBuffering = GS_SETTING_ON;
     dmaKit_init(D_CTRL_RELE_OFF, D_CTRL_MFD_OFF, D_CTRL_STS_UNSPEC, D_CTRL_STD_OFF, D_CTRL_RCYC_8, 1 << DMA_CHANNEL_GIF);
     dmaKit_chan_init(DMA_CHANNEL_GIF);
@@ -274,27 +330,40 @@ int main(int, char**) {
     mkTex(tFront, ab_front, AB_FRONT_W, AB_FRONT_H, GS_PSM_CT32, poolBase + oFront);
     mkTex(tTitle, ab_title, 640, 448, GS_PSM_CT16, transBase); mkTex(tLevels, ab_levels, 640, 448, GS_PSM_CT16, transBase); mkTex(tBg, ab_bg, 640, 448, GS_PSM_CT16, transBase);
     gsKit_texture_upload(gs, &tAtlas); gsKit_texture_upload(gs, &tFont);
-    static Game game; Pad pad; float acc = 0; int curLevel = 0; bool dragging = false, panning = false; float panAcc = 0; int listSel = 0; int frame = 0;
-    Screen screen = S_NAME; bool nameFilled = hadSave && sv.name[0] != 0;
-    if (nameFilled) { screen = S_TITLE; snprintf(nameBuf, sizeof(nameBuf), "%s", sv.name); nameBuf[12] = 0; nameLen = (int)strlen(nameBuf); }
+    static Game game; Pad pad; float acc = 0; int curLevel = 0; bool dragging = false, panning = false; float panAcc = 0; int listSel = 0, optSel = 0, nMouse = 0;
+    Screen screen = S_NAME;
+    if (hasCardSave && sv.name[0] != 0) { screen = S_TITLE; snprintf(nameBuf, sizeof(nameBuf), "%s", sv.name); nameBuf[12] = 0; nameLen = (int)strlen(nameBuf); }
     for (;;) {
-        frame++; readPad(pad); if (haveMouse) readMouse(); if (haveKbd) readKeys();
-        bool click = mouse.released;                               // clic = soltar el boton izquierdo
+        readPad(pad); bool classic = sv.opts[2] != 0;
+        readMouse(haveMouse, classic, pad); if (haveKbd) readKeys();
+        Pad nav = pad;                                              // el modo clasico usa la palanca para mover la manito, no para navegar
+        if (classic) { nav.lx = nav.ly = nav.dx = nav.dy = 0; nav.edge &= ~(unsigned)PAD_CROSS; }
+        bool click = mouse.released;                                // clic = soltar el boton (mouse o X en modo clasico)
         float mxp = mouse.x, myp = mouse.y;
+        if (toastT > 0) toastT -= dt;
         gsKit_clear(gs, rgba(0x20, 0x40, 0x60, 0x80));
-        bool menuPointer = true;                                   // la manito usa el dedo en los menus y la mano en el juego
+        bool menuPointer = true;                                    // la manito usa el dedo en los menus y la mano en el juego
+        const bool dlgActive = (dlg != 0);                          // la pregunta estaba abierta al empezar el cuadro: este cuadro no toca nada mas
+        if (dlg) {                                                  // pregunta Si/No: tiene prioridad sobre todo
+            static int repD = 0; float ax = nav.dx != 0 ? nav.dx : nav.lx;
+            if (fabsf(ax) > 0.5f && repD == 0) { dlgSel = 1 - dlgSel; repD = 12; } if (fabsf(ax) <= 0.5f) repD = 0; else if (repD > 0) repD--;
+            bool yes = false, no = false;
+            if (nav.edge & PAD_CROSS) { if (dlgSel == 0) yes = true; else no = true; }
+            if (pad.edge & (PAD_CIRCLE | PAD_TRIANGLE)) no = true;
+            if (click && inRect(mxp, myp, 190, DB_Y1, 300, DB_Y2)) yes = true;
+            if (click && inRect(mxp, myp, 340, DB_Y1, 450, DB_Y2)) no = true;
+            if (yes) answerDialog(true); else if (no) answerDialog(false);
+        }
         if (screen == S_NAME) {
             useSet(SET_BG); quadUV(tBg, 0, 0, SW, SH, 0, 0, 640, 448);
-            // teclado fisico
-            for (int i = 0; i < keyN; i++) {
+            for (int i = 0; i < keyN; i++) {                         // teclado fisico
                 char c = keyQ[i]; bool d = false;
                 if (c == 8 || c == 127) nameDel();
                 else if (c == 10 || c == 13) { d = nameDone(); if (d) screen = S_TITLE; }
                 else nameAdd(c);
             }
-            // cruceta / palanca mueven el cursor; X elige; O borra; START = listo
             static int rep = 0; int mvx = 0, mvy = 0;
-            float ax = pad.dx != 0 ? pad.dx : pad.lx, ay = pad.dy != 0 ? pad.dy : pad.ly;
+            float ax = nav.dx != 0 ? nav.dx : nav.lx, ay = nav.dy != 0 ? nav.dy : nav.ly;
             if (fabsf(ax) > 0.5f) mvx = ax > 0 ? 1 : -1;
             if (fabsf(ay) > 0.5f) mvy = ay > 0 ? 1 : -1;
             if ((mvx || mvy) && rep == 0) {
@@ -307,24 +376,44 @@ int main(int, char**) {
             }
             if (!mvx && !mvy) rep = 0; else if (rep > 0) rep--;
             if (kRow == 4 && kCol > 3) kCol = 3;
-            int hr = kRow, hc = kCol;
-            if (mouse.active) for (int r = 0; r < 5; r++) for (int c = 0; c < (r < 4 ? 10 : 4); c++) { float cx, cy; keyCenter(r, c, cx, cy); float w = (r < 4 ? KW : 110.f) / 2, h = KH / 2; if (inRect(mxp, myp, cx - w, cy - h, cx + w, cy + h)) { hr = r; hc = c; if (click) { kRow = r; kCol = c; bool d = false; pressKey(r, c, d); if (d) screen = S_TITLE; } } }
-            if (pad.edge & PAD_CROSS) { bool d = false; pressKey(kRow, kCol, d); if (d) screen = S_TITLE; }
+            int hr = classic ? -1 : kRow, hc = classic ? -1 : kCol;
+            for (int r = 0; r < 5; r++) for (int c = 0; c < (r < 4 ? 10 : 4); c++) {
+                float cx, cy; keyCenter(r, c, cx, cy); float w = (r < 4 ? KW : 110.f) / 2, h = KH / 2;
+                if (mouse.active && !dlgActive && inRect(mxp, myp, cx - w, cy - h, cx + w, cy + h)) { hr = r; hc = c; if (click) { kRow = r; kCol = c; bool d = false; pressKey(r, c, d); if (d) screen = S_TITLE; } }
+            }
+            if (!dlgActive && (nav.edge & PAD_CROSS)) { bool d = false; pressKey(kRow, kCol, d); if (d) screen = S_TITLE; }
             if (pad.edge & PAD_CIRCLE) nameDel();
             if (pad.edge & PAD_START) { if (nameDone()) screen = S_TITLE; }
-            drawName(mouse, hr, hc);
+            drawName(hr, hc, classic);
         } else if (screen == S_TITLE) {
             useSet(SET_TITLE); quadUV(tTitle, 0, 0, SW, SH, 0, 0, 640, 448);
             char who[40]; snprintf(who, sizeof(who), "JUGADOR: %s", sv.name); text(who, 10, 6, 0.9f);
-            if ((pad.edge & (PAD_CROSS | PAD_START)) || (click && inCircle(mxp, myp, PLAY_CX, PLAY_CY, PLAY_R))) screen = S_LEVELS;
+            spr(SPR_DISK_ICON, 0, DISK_CX, DISK_CY, 0);
+            if (!classic) text("X: JUGAR   TRIANGULO: OPCIONES   CUADRADO: GUARDAR", 320, 424, 0.7f, true);
+            if (!dlgActive) {
+                if ((nav.edge & (PAD_CROSS | PAD_START)) || (click && inCircle(mxp, myp, PLAY_CX, PLAY_CY, PLAY_R))) screen = S_LEVELS;
+                else if ((pad.edge & PAD_TRIANGLE) || (click && inCircle(mxp, myp, GEAR_CX, GEAR_CY, GEAR_R))) { screen = S_OPTIONS; optSel = 0; }
+                else if ((pad.edge & PAD_SQUARE) || (click && inCircle(mxp, myp, DISK_CX, DISK_CY, DISK_R))) openDisk();
+            }
         } else if (screen == S_LEVELS) {
             useSet(SET_LEVELS); quadUV(tLevels, 0, 0, SW, SH, 0, 0, 640, 448);
-            if ((pad.edge & PAD_CROSS) || (click && inRect(mxp, myp, AB_CARD_X1, AB_CARD_Y1, AB_CARD_X2, AB_CARD_Y2))) screen = S_LIST;
+            if ((nav.edge & PAD_CROSS) || (click && inRect(mxp, myp, AB_CARD_X1, AB_CARD_Y1, AB_CARD_X2, AB_CARD_Y2))) screen = S_LIST;
             else if ((pad.edge & (PAD_CIRCLE | PAD_TRIANGLE)) || (click && inCircle(mxp, myp, BACK_CX, BACK_CY, BACK_R))) screen = S_TITLE;
+        } else if (screen == S_OPTIONS) {
+            useSet(SET_BG); quadUV(tBg, 0, 0, SW, SH, 0, 0, 640, 448);
+            static int repO = 0, enumT = 0; float ay = nav.dy != 0 ? nav.dy : nav.ly;
+            if (fabsf(ay) > 0.5f && repO == 0) { optSel = (optSel + (ay > 0 ? 1 : 2)) % 3; repO = 10; } if (fabsf(ay) <= 0.5f) repO = 0; else if (repO > 0) repO--;
+            if (haveMouse && (enumT++ % 30) == 0) nMouse = (int)PS2MouseEnum();
+            int toggle = -1; if (nav.edge & PAD_CROSS) toggle = optSel;
+            for (int i = 0; i < 3; i++) if (click && inRect(mxp, myp, OPT_X1, OPT_Y0 + i * OPT_DY, OPT_X2, OPT_Y0 + i * OPT_DY + OPT_H)) { optSel = i; toggle = i; }
+            if (toggle >= 0) { sv.opts[toggle] = sv.opts[toggle] ? 0 : 1; dirty = true; }
+            drawOptions(optSel, classic, okUsb, okMouse, haveMouse, nMouse, okKbd, haveKbd);
+            spr(SPR_BACK_BTN, 0, BACK_CX, BACK_CY, 0);
+            if ((pad.edge & (PAD_CIRCLE | PAD_TRIANGLE)) || (click && inCircle(mxp, myp, BACK_CX, BACK_CY, BACK_R))) screen = S_TITLE;
         } else if (screen == S_LIST) {
             useSet(SET_BG); quadUV(tBg, 0, 0, SW, SH, 0, 0, 640, 448);
             text("SMUGGLER'S DEN", 320, 22, 1.6f, true);
-            static int rep2 = 0; int mvx = 0, mvy = 0; float ax = pad.dx != 0 ? pad.dx : pad.lx, ay = pad.dy != 0 ? pad.dy : pad.ly;
+            static int rep2 = 0; int mvx = 0, mvy = 0; float ax = nav.dx != 0 ? nav.dx : nav.lx, ay = nav.dy != 0 ? nav.dy : nav.ly;
             if (fabsf(ax) > 0.5f) mvx = ax > 0 ? 1 : -1;
             if (fabsf(ay) > 0.5f) mvy = ay > 0 ? 1 : -1;
             if ((mvx || mvy) && rep2 == 0) {
@@ -343,10 +432,10 @@ int main(int, char**) {
                 if (mouse.active && inRect(mxp, myp, cx - hw, cy - hh, cx + hw, cy + hh)) { hover = i; if (click) listSel = i; }
             }
             int pick = -1;
-            if (pad.edge & PAD_CROSS) pick = listSel;
+            if (nav.edge & PAD_CROSS) pick = listSel;
             if (hover >= 0 && click) pick = hover;
             for (int i = 0; i < 20; i++) {
-                float cx = LIST_X0 + (i % 5) * LIST_DX, cy = LIST_Y0 + (i / 5) * LIST_DY; bool open = levelOpen(i); bool foc = (i == listSel && !mouse.active) || i == hover;
+                float cx = LIST_X0 + (i % 5) * LIST_DX, cy = LIST_Y0 + (i / 5) * LIST_DY; bool open = levelOpen(i); bool foc = (i == listSel && !classic && !mouse.active) || i == hover;
                 float s = foc ? 1.12f : 1.f;
                 if (open) {
                     spr(SPR_LIST_BTN, 0, cx, cy, 0, s); char n[4]; snprintf(n, sizeof(n), "%d", i + 1); text(n, cx, cy - 22 * s, 1.5f * s, true);
@@ -358,13 +447,13 @@ int main(int, char**) {
             else if ((pad.edge & (PAD_CIRCLE | PAD_TRIANGLE)) || (click && inCircle(mxp, myp, BACK_CX, BACK_CY, BACK_R))) screen = S_LEVELS;
         } else {
             useSet(SET_GAME); menuPointer = false;
-            GInput in; in.aimX = pad.lx; in.aimY = pad.ly;
-            if (in.aimX == 0 && in.aimY == 0) { in.aimX = pad.dx; in.aimY = pad.dy; }
+            GInput in; in.aimX = nav.lx; in.aimY = nav.ly;
+            if (in.aimX == 0 && in.aimY == 0) { in.aimX = nav.dx; in.aimY = nav.dy; }
             in.pan = pad.rx;
             if (pad.btn & PAD_L1) in.pan = -1;
             if (pad.btn & PAD_R1) in.pan = 1;
-            bool fire = (pad.edge & PAD_CROSS) != 0;
-            // mouse: apretar sobre el pajaro y arrastrar hacia atras, soltar para lanzar; arrastrar sobre un lugar vacio mueve la camara
+            bool fire = (nav.edge & PAD_CROSS) != 0;
+            // mouse / manita: apretar sobre el pajaro y arrastrar hacia atras, soltar para lanzar; arrastrar sobre un lugar vacio mueve la camara
             float stX = mxp / SC + game.cx, stY = (myp - OY) / SC;
             if (game.phase == PH_PLAY) {
                 if (mouse.pressed) {
@@ -377,20 +466,23 @@ int main(int, char**) {
             while (acc >= TICK) { in.fire = fire; fire = false; in.panDx = panAcc; panAcc = 0; game.tick(in); acc -= TICK; if (!dragging) in.mouseDrag = false; }
             drawLevel(game);
             if (game.phase != PH_PLAY) {
-                drawEnd(game);
+                drawEnd(game, classic);
                 bool cont = false, retry = false;
                 if (game.phaseT > 0.6f) {
-                    if (pad.edge & PAD_CROSS) cont = true;
+                    if (nav.edge & PAD_CROSS) cont = true;
                     if (pad.edge & PAD_TRIANGLE) retry = true;
                     if (click && inRect(mxp, myp, 150, 252, 490, 282)) cont = true;
                     if (click && inRect(mxp, myp, 150, 286, 490, 316)) retry = true;
                 }
-                if (cont) {
-                    if (game.phase == PH_WIN && game.stars > sv.stars[curLevel]) { sv.stars[curLevel] = (unsigned char)game.stars; saveWrite(); }
-                    screen = S_LIST; if (curLevel + 1 < NUM_LEVELS && game.phase == PH_WIN) listSel = curLevel + 1;
-                } else if (retry) { if (game.phase == PH_WIN && game.stars > sv.stars[curLevel]) { sv.stars[curLevel] = (unsigned char)game.stars; saveWrite(); } game.load(curLevel); acc = 0; }
+                if (cont || retry) {                                  // las estrellas quedan en memoria; solo se escriben en la memory card con el disquete
+                    if (game.phase == PH_WIN && game.stars > sv.stars[curLevel]) { sv.stars[curLevel] = (unsigned char)game.stars; dirty = true; }
+                    if (cont) { screen = S_LIST; if (curLevel + 1 < NUM_LEVELS && game.phase == PH_WIN) listSel = curLevel + 1; }
+                    else { game.load(curLevel); acc = 0; }
+                }
             } else if (pad.edge & PAD_START) screen = S_LIST;
         }
+        if (dlg) drawDialog();
+        if (toastT > 0) { float w = textW(toastTxt, 1.1f) + 30; rect(320 - w / 2, 392, 320 + w / 2, 424, rgba(10, 20, 50, 0x90)); text(toastTxt, 320, 396, 1.1f, true); }
         if (mouse.active) {                                                         // manita original: dedo en los menus, mano abierta/cerrada en el juego
             int fr = menuPointer ? (mouse.down ? 3 : 2) : (mouse.down ? 1 : 0);
             spr(SPR_MOUSE_HANDS, fr, mouse.x, mouse.y, 0);
