@@ -148,25 +148,37 @@ static void readPad(Pad& pad) {
     pad = np;
 }
 struct Mouse { bool active = false; float x = 320, y = 224; float dx = 0, dy = 0; bool down = false, pressed = false, released = false; };
-static Mouse mouse; static bool mouseBtn = false;
-// real: mouse USB (si hay). classic: modo clasico = la manito tambien se mueve con la palanca izquierda / cruceta y X hace clic
-static void readMouse(bool have, bool classic, const Pad& pad) {
+static Mouse mouse;
+// El modo clasico mueve la manito con la palanca izquierda / cruceta (X = clic) SIN depender del USB.
+// El mouse USB solo se usa si la consola lo detecto (realOk) y se ignoran datos sospechosos (saltos enormes o el mismo valor para siempre).
+static int mStuck = 0, mLastDX = 0, mLastDY = 0, mBtnStuck = 0;
+static void readMouse(bool realOk, bool classic, const Pad& pad) {
     float ddx = 0, ddy = 0; bool now = false;
-    if (have) {
+    float sx_ = pad.lx != 0 ? pad.lx : pad.dx, sy_ = pad.ly != 0 ? pad.ly : pad.dy;
+    bool padMove = classic && (sx_ != 0 || sy_ != 0);
+    if (realOk) {
         PS2MouseData d; memset(&d, 0, sizeof(d)); PS2MouseRead(&d);
-        ddx = (float)d.x; ddy = (float)d.y; now = (d.buttons & PS2MOUSE_BTN1) != 0;
-        if (d.x != 0 || d.y != 0 || d.buttons != 0) mouse.active = true;               // el puntero aparece cuando se mueve o se hace clic
+        int dx = d.x, dy = d.y;
+        if ((dx != 0 || dy != 0) && dx == mLastDX && dy == mLastDY) mStuck++; else mStuck = 0;
+        mLastDX = dx; mLastDY = dy;
+        if (d.buttons != 0) mBtnStuck++; else mBtnStuck = 0;
+        bool junk = mStuck > 45 || dx > 127 || dx < -127 || dy > 127 || dy < -127;      // un mouse HID reporta -127..127 por lectura
+        if (!junk) {
+            if (!padMove) { ddx = (float)dx; ddy = (float)dy; }
+            if (mBtnStuck < 300) now = (d.buttons & PS2MOUSE_BTN1) != 0;
+            if (dx != 0 || dy != 0 || d.buttons != 0) mouse.active = true;               // el puntero aparece cuando se mueve o se hace clic
+        }
     }
     if (classic) {
         mouse.active = true;
-        float sx_ = pad.lx != 0 ? pad.lx : pad.dx, sy_ = pad.ly != 0 ? pad.ly : pad.dy;
-        ddx += sx_ * 7.f; ddy += sy_ * 7.f; if (pad.btn & PAD_CROSS) now = true;
+        ddx += sx_ * 7.f; ddy += sy_ * 7.f;
+        if (pad.btn & PAD_CROSS) now = true;
     }
     bool was = mouse.down;
     mouse.dx = ddx; mouse.dy = ddy; mouse.x += ddx; mouse.y += ddy;
     mouse.x = fminf(fmaxf(mouse.x, 0.f), SW - 1.f);
     mouse.y = fminf(fmaxf(mouse.y, 0.f), SH - 1.f);
-    mouse.down = now; mouse.pressed = now && !was; mouse.released = !now && was; (void)mouseBtn;
+    mouse.down = now; mouse.pressed = now && !was; mouse.released = !now && was;
 }
 static char keyQ[32]; static int keyN = 0;
 static void readKeys() {
@@ -261,12 +273,13 @@ static void drawName(int hr, int hc, bool classic) {
 // ---- pregunta Si / No (disquete)
 static int dlg = 0, dlgSel = 0;                                                               // 0 ninguna, 1 crear partida nueva, 2 guardar
 static const float DB_Y1 = 238.f, DB_Y2 = 276.f;
-static void drawDialog() {
+static void drawDialog(bool classic, float mx, float my) {
     rect(0, 0, SW, SH, rgba(0, 0, 0, 0x50)); rect(130, 150, 510, 300, rgba(10, 20, 50, 0x78));
     if (dlg == 1) { text("CREAR UNA PARTIDA NUEVA", 320, 168, 1.2f, true); text("EN LA MEMORY CARD?", 320, 196, 1.2f, true); }
     else { text("GUARDAR EL PROGRESO", 320, 168, 1.2f, true); text("EN LA MEMORY CARD?", 320, 196, 1.2f, true); }
-    rect(190, DB_Y1, 300, DB_Y2, dlgSel == 0 ? rgba(255, 190, 40, 0x90) : rgba(60, 80, 120, 0x80)); text("SI", 245, DB_Y1 + 6, 1.2f, true);
-    rect(340, DB_Y1, 450, DB_Y2, dlgSel == 1 ? rgba(255, 190, 40, 0x90) : rgba(60, 80, 120, 0x80)); text("NO", 395, DB_Y1 + 6, 1.2f, true);
+    bool hSi = classic ? inRect(mx, my, 190, DB_Y1, 300, DB_Y2) : dlgSel == 0, hNo = classic ? inRect(mx, my, 340, DB_Y1, 450, DB_Y2) : dlgSel == 1;
+    rect(190, DB_Y1, 300, DB_Y2, hSi ? rgba(255, 190, 40, 0x90) : rgba(60, 80, 120, 0x80)); text("SI", 245, DB_Y1 + 6, 1.2f, true);
+    rect(340, DB_Y1, 450, DB_Y2, hNo ? rgba(255, 190, 40, 0x90) : rgba(60, 80, 120, 0x80)); text("NO", 395, DB_Y1 + 6, 1.2f, true);
 }
 static void openDisk() {                                                                      // toca el disquete
     mcOK = cardPresent();
@@ -282,22 +295,24 @@ static void answerDialog(bool yes) {
 
 // ---- opciones
 static const float OPT_X1 = 110.f, OPT_X2 = 530.f, OPT_Y0 = 100.f, OPT_DY = 56.f, OPT_H = 44.f;
-static void drawOptions(int sel, bool classic, bool okUsb, bool okMouse, bool haveMouse, int nMouse, bool okKbd, bool haveKbd) {
+static void drawOptions(int sel, int hoverRow, bool classic, bool okUsb, bool okMouse, bool haveMouse, int nMouse, bool okKbd, bool haveKbd, const Pad& pad) {
     text("OPCIONES", 320, 30, 1.7f, true);
     const char* label[3] = { "SONIDO", "MUSICA", "MODO" };
     for (int i = 0; i < 3; i++) {
-        float y = OPT_Y0 + i * OPT_DY; rect(OPT_X1, y, OPT_X2, y + OPT_H, i == sel ? rgba(255, 190, 40, 0x80) : rgba(10, 20, 50, 0x70));
+        float y = OPT_Y0 + i * OPT_DY; rect(OPT_X1, y, OPT_X2, y + OPT_H, (classic ? i == hoverRow : i == sel) ? rgba(255, 190, 40, 0x80) : rgba(10, 20, 50, 0x70));
         text(label[i], OPT_X1 + 14, y + 10, 1.2f);
         const char* v = i < 2 ? (sv.opts[i] ? "SI" : "NO") : (sv.opts[2] ? "CLASICO (MANITO)" : "CONSOLA (MANDO)");
         text(v, OPT_X2 - 14 - textW(v, 1.2f), y + 10, 1.2f);
     }
-    char l1[64], l2[64], l3[64];
+    char l1[64], l2[64], l3[64], l4[80], l5[80];
     snprintf(l1, sizeof(l1), "USB: %s", okUsb ? "CARGADO" : "NO CARGO");
     snprintf(l2, sizeof(l2), "MOUSE: %s", !okMouse ? "MODULO NO CARGO" : (!haveMouse ? "NO INICIO" : (nMouse > 0 ? "DETECTADO" : "NO DETECTADO")));
     snprintf(l3, sizeof(l3), "TECLADO: %s", !okKbd ? "MODULO NO CARGO" : (haveKbd ? "LISTO" : "NO INICIO"));
-    rect(110, 276, 530, 356, rgba(10, 20, 50, 0x60)); text("DIAGNOSTICO USB", 320, 280, 0.8f, true);
-    text(l1, 124, 304, 0.8f); text(l2, 124, 322, 0.8f); text(l3, 124, 340, 0.8f);
-    text(classic ? "CLIC: CAMBIAR   O: VOLVER" : "ARRIBA/ABAJO: ELEGIR   X: CAMBIAR   O: VOLVER", 320, 372, 0.75f, true);
+    snprintf(l4, sizeof(l4), "PALANCA: %d %d   CRUCETA: %d %d", (int)(pad.lx * 100), (int)(pad.ly * 100), (int)pad.dx, (int)pad.dy);
+    snprintf(l5, sizeof(l5), "MODO: %s   MANITA: %d %d", classic ? "CLASICO" : "CONSOLA", (int)mouse.x, (int)mouse.y);
+    rect(110, 262, 530, 372, rgba(10, 20, 50, 0x60)); text("DIAGNOSTICO", 320, 264, 0.8f, true);
+    text(l1, 124, 282, 0.8f); text(l2, 124, 298, 0.8f); text(l3, 124, 314, 0.8f); text(l4, 124, 330, 0.8f); text(l5, 124, 346, 0.8f);
+    text(classic ? "CLIC: CAMBIAR   O: VOLVER" : "ARRIBA/ABAJO: ELEGIR   X: CAMBIAR   O: VOLVER", 320, 386, 0.75f, true);
 }
 
 int main(int, char**) {
@@ -335,7 +350,8 @@ int main(int, char**) {
     if (hasCardSave && sv.name[0] != 0) { screen = S_TITLE; snprintf(nameBuf, sizeof(nameBuf), "%s", sv.name); nameBuf[12] = 0; nameLen = (int)strlen(nameBuf); }
     for (;;) {
         readPad(pad); bool classic = sv.opts[2] != 0;
-        readMouse(haveMouse, classic, pad); if (haveKbd) readKeys();
+        static int enumT = 0; if (haveMouse && (enumT++ % 30) == 0) nMouse = (int)PS2MouseEnum();
+        readMouse(haveMouse && nMouse > 0, classic, pad); if (haveKbd) readKeys();
         Pad nav = pad;                                              // el modo clasico usa la palanca para mover la manito, no para navegar
         if (classic) { nav.lx = nav.ly = nav.dx = nav.dy = 0; nav.edge &= ~(unsigned)PAD_CROSS; }
         bool click = mouse.released;                                // clic = soltar el boton (mouse o X en modo clasico)
@@ -401,13 +417,14 @@ int main(int, char**) {
             else if ((pad.edge & (PAD_CIRCLE | PAD_TRIANGLE)) || (click && inCircle(mxp, myp, BACK_CX, BACK_CY, BACK_R))) screen = S_TITLE;
         } else if (screen == S_OPTIONS) {
             useSet(SET_BG); quadUV(tBg, 0, 0, SW, SH, 0, 0, 640, 448);
-            static int repO = 0, enumT = 0; float ay = nav.dy != 0 ? nav.dy : nav.ly;
+            static int repO = 0; float ay = nav.dy != 0 ? nav.dy : nav.ly;
             if (fabsf(ay) > 0.5f && repO == 0) { optSel = (optSel + (ay > 0 ? 1 : 2)) % 3; repO = 10; } if (fabsf(ay) <= 0.5f) repO = 0; else if (repO > 0) repO--;
-            if (haveMouse && (enumT++ % 30) == 0) nMouse = (int)PS2MouseEnum();
             int toggle = -1; if (nav.edge & PAD_CROSS) toggle = optSel;
             for (int i = 0; i < 3; i++) if (click && inRect(mxp, myp, OPT_X1, OPT_Y0 + i * OPT_DY, OPT_X2, OPT_Y0 + i * OPT_DY + OPT_H)) { optSel = i; toggle = i; }
             if (toggle >= 0) { sv.opts[toggle] = sv.opts[toggle] ? 0 : 1; dirty = true; }
-            drawOptions(optSel, classic, okUsb, okMouse, haveMouse, nMouse, okKbd, haveKbd);
+            int hoverRow = -1;
+            for (int i = 0; i < 3; i++) if (inRect(mxp, myp, OPT_X1, OPT_Y0 + i * OPT_DY, OPT_X2, OPT_Y0 + i * OPT_DY + OPT_H)) hoverRow = i;
+            drawOptions(optSel, hoverRow, classic, okUsb, okMouse, haveMouse, nMouse, okKbd, haveKbd, pad);
             spr(SPR_BACK_BTN, 0, BACK_CX, BACK_CY, 0);
             if ((pad.edge & (PAD_CIRCLE | PAD_TRIANGLE)) || (click && inCircle(mxp, myp, BACK_CX, BACK_CY, BACK_R))) screen = S_TITLE;
         } else if (screen == S_LIST) {
@@ -481,7 +498,7 @@ int main(int, char**) {
                 }
             } else if (pad.edge & PAD_START) screen = S_LIST;
         }
-        if (dlg) drawDialog();
+        if (dlg) drawDialog(classic, mxp, myp);
         if (toastT > 0) { float w = textW(toastTxt, 1.1f) + 30; rect(320 - w / 2, 392, 320 + w / 2, 424, rgba(10, 20, 50, 0x90)); text(toastTxt, 320, 396, 1.1f, true); }
         if (mouse.active) {                                                         // manita original: dedo en los menus, mano abierta/cerrada en el juego
             int fr = menuPointer ? (mouse.down ? 3 : 2) : (mouse.down ? 1 : 0);

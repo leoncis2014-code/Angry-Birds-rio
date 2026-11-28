@@ -1,0 +1,19 @@
+ANGRY BIRDS RIO PARA PS2 - ETAPA 1.3
+Novedades: niveles 3 y 4, modo clasico arreglado (la manito se mueve con la palanca/cruceta aunque el USB mande datos raros),
+mas datos de diagnostico en Opciones.
+
+COMO SUBIRLO (mismo repositorio y rama)
+1) Descomprime este zip.
+2) "Add file" > "Upload files": arrastra los 4 archivos JUNTOS: ps2_main.cpp, ab_niveles.h, ab_sprites.h, ab_atlas.raw.
+   Se reemplazan solos. Escribe "etapa 1.3" y "Commit changes". No toques nada mas.
+3) "Actions": espera la tilde verde y baja "angrybirds-elf". Si falla, pegame las ultimas lineas del error.
+
+MODO CLASICO (Opciones > MODO)
+- La manito se mueve con la palanca izquierda o la cruceta. X = clic (mantener X sobre el pajaro, arrastrar y soltar para lanzar).
+- En este modo la navegacion del modo consola (cursor naranja con la cruceta, X directo) esta apagada: solo se elige con la manito.
+- O / TRIANGULO / START siguen funcionando para volver atras.
+
+SI LA MANITO SIGUE SIN MOVERSE: entra a Opciones y fijate en el cuadro DIAGNOSTICO. Dice PALANCA (lo que lee el mando),
+CRUCETA y MANITA (donde esta la manito). Mandame una foto o esos numeros: con eso sabemos si el mando no se lee o si es otra cosa.
+
+NIVELES: el 3 se abre al ganar el 2, y el 4 al ganar el 3.
