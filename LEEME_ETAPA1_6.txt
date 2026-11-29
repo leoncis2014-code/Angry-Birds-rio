@@ -1,0 +1,7 @@
+ANGRY BIRDS RIO PARA PS2 - ETAPA 1.6
+Novedad: en la pantalla del chat, dos cerditos constructores (el dibujo que subiste, con el fondo blanco quitado) martillando
+a los costados de la obra de cajas.
+
+COMO SUBIRLO (mismo repositorio y rama, ya con la etapa 1.5 subida)
+"Add file" > "Upload files": arrastra los 3 archivos JUNTOS: ps2_main.cpp, ab_sprites.h, ab_atlas.raw.
+Escribe "etapa 1.6" y "Commit changes". Despues baja el .elf desde Actions.

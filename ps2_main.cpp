@@ -56,12 +56,12 @@ static void quadUV(GSTEXTURE& t, float x1, float y1, float x2, float y2, float u
     gsKit_prim_triangle_texture(gs, &t, x2, y1, u2, v1, x2, y2, u2, v2, x1, y2, u1, v2, 1, col);
 }
 // dibuja un cuadro del atlas con su origen en (X,Y) de pantalla, girado ang grados
-static void spr(int id, int fr, float X, float Y, float angDeg, float scale = 1.f) {
+static void spr(int id, int fr, float X, float Y, float angDeg, float scale = 1.f, float flipx = 1.f) {
     if (fr >= SPR_NFRAMES[id]) fr = SPR_NFRAMES[id] - 1;
     const SprFrame& f = SPR_TAB[id][fr];
     float a = angDeg * 3.14159265f / 180.f, c = cosf(a), s = sinf(a);
     float lx[4] = { f.ox, f.ox + f.w, f.ox, f.ox + f.w }, ly[4] = { f.oy, f.oy, f.oy + f.h, f.oy + f.h }, P[4][2];
-    for (int i = 0; i < 4; i++) { float px = lx[i] * scale, py = ly[i] * scale; P[i][0] = (X + px * c - py * s) * kx; P[i][1] = (Y + px * s + py * c) * ky; }
+    for (int i = 0; i < 4; i++) { float px = lx[i] * scale * flipx, py = ly[i] * scale; P[i][0] = (X + px * c - py * s) * kx; P[i][1] = (Y + px * s + py * c) * ky; }
     float u1 = f.u, v1 = f.v, u2 = f.u + f.w, v2 = f.v + f.h;
     gsKit_prim_triangle_texture(gs, &tAtlas, P[0][0], P[0][1], u1, v1, P[1][0], P[1][1], u2, v1, P[2][0], P[2][1], u1, v2, 1, WHITE);
     gsKit_prim_triangle_texture(gs, &tAtlas, P[1][0], P[1][1], u2, v1, P[3][0], P[3][1], u2, v2, P[2][0], P[2][1], u1, v2, 1, WHITE);
@@ -148,7 +148,7 @@ static void readPad(Pad& pad) {
     pad = np;
 }
 struct Mouse { bool active = false; float x = 320, y = 224; float dx = 0, dy = 0; bool down = false, pressed = false, released = false; };
-static Mouse mouse;
+static Mouse mouse; static float chatT = 0;
 // El modo clasico mueve la manito con la palanca izquierda / cruceta (X = clic) SIN depender del USB.
 // El mouse USB solo se usa si la consola lo detecto (realOk) y se ignoran datos sospechosos (saltos enormes o el mismo valor para siempre).
 static int mStuck = 0, mLastDX = 0, mLastDY = 0, mBtnStuck = 0;
@@ -225,12 +225,13 @@ static void drawEnd(const Game& g, bool classic) {
 }
 
 // ---------------------------------------------------------------- pantallas
-enum Screen { S_NAME, S_TITLE, S_LEVELS, S_LIST, S_OPTIONS, S_GAME };
+enum Screen { S_NAME, S_TITLE, S_LEVELS, S_LIST, S_OPTIONS, S_CHAT, S_GAME };
 static const float LIST_X0 = 150.f, LIST_DX = 100.f, LIST_Y0 = 95.f, LIST_DY = 88.f;      // centros de los botones de la lista (5 x 4)
 static const float PLAY_CX = 335.f, PLAY_CY = 290.f, PLAY_R = 75.f;                       // boton "jugar" del titulo (dibujado en la imagen)
 static const float GEAR_CX = 600.f, GEAR_CY = 392.f, GEAR_R = 36.f;                       // ruedita de opciones (dibujada en la imagen)
 static const float DISK_CX = 596.f, DISK_CY = 42.f, DISK_R = 26.f;                        // disquete (guardar)
 static const float BACK_CX = 66.f, BACK_CY = 383.f, BACK_R = 32.f;                        // boton naranja de volver
+static const float CHAT_CX = 46.f, CHAT_CY = 62.f, CHAT_R = 28.f;                         // boton redondo del chat (arriba a la izquierda)
 static bool levelOpen(int i) { return i < NUM_LEVELS && (i == 0 || sv.stars[i - 1] > 0); }
 
 // ---- pantalla del nombre: teclado en pantalla
@@ -293,6 +294,29 @@ static void answerDialog(bool yes) {
     else toast("NO SE PUDO GUARDAR");
 }
 
+
+// ---- pantalla del chat online (todavia en desarrollo): aviso + cajas que se apilan como una obra
+static void drawChat(float t) {
+    rect(190, 396, 450, 404, rgba(20, 30, 50, 0xA0));                                       // suelo de la obra
+    static const float SX[6] = { 275, 320, 365, 297.5f, 342.5f, 320 }, SY[6] = { 374, 374, 374, 330, 330, 286 };
+    const float CYCLE = 6 * 0.8f + 2.2f; float tl = fmodf(t, CYCLE);
+    for (int k = 0; k < 6; k++) {
+        float dtk = tl - 0.8f * k; if (dtk < 0) continue;
+        float y;
+        if (dtk < 0.45f) { float u = dtk / 0.45f; y = SY[k] - 170.f * (1.f - u * u); }
+        else { float b = dtk - 0.45f; y = SY[k] - 9.f * expf(-b * 9.f) * fabsf(sinf(b * 16.f)); }
+        spr(SPR_WOOD_BOX_B, 0, SX[k], y, 0);
+    }
+    float hop = fabsf(sinf(t * 4.5f)) * 5.f;                                                  // dos cerditos constructores martillando a los costados
+    spr(SPR_PIG_BUILDER, 0, 205, 396 - hop, -6.f + 9.f * sinf(t * 9.f), 1.f, 1.f);
+    spr(SPR_PIG_BUILDER, 0, 435, 396 - fabsf(sinf(t * 4.5f + 1.1f)) * 5.f, 6.f - 9.f * sinf(t * 9.f + 1.7f), 1.f, -1.f);
+    rect(50, 36, 590, 176, rgba(10, 20, 50, 0x78));
+    text("CHAT ONLINE", 320, 46, 1.6f, true);
+    text("ESTE NUEVO CHAT ONLINE ESTA SIENDO", 320, 90, 0.95f, true);
+    text("DESARROLLADO. COMPRUEBA SI HAY UNA", 320, 112, 0.95f, true);
+    text("NUEVA ACTUALIZACION.", 320, 134, 0.95f, true);
+}
+
 // ---- opciones
 static const float OPT_X1 = 110.f, OPT_X2 = 530.f, OPT_Y0 = 100.f, OPT_DY = 56.f, OPT_H = 44.f;
 static void drawOptions(int sel, int hoverRow, bool classic, bool okUsb, bool okMouse, bool haveMouse, int nMouse, bool okKbd, bool haveKbd, const Pad& pad) {
@@ -345,7 +369,7 @@ int main(int, char**) {
     mkTex(tFront, ab_front, AB_FRONT_W, AB_FRONT_H, GS_PSM_CT32, poolBase + oFront);
     mkTex(tTitle, ab_title, 640, 448, GS_PSM_CT16, transBase); mkTex(tLevels, ab_levels, 640, 448, GS_PSM_CT16, transBase); mkTex(tBg, ab_bg, 640, 448, GS_PSM_CT16, transBase);
     gsKit_texture_upload(gs, &tAtlas); gsKit_texture_upload(gs, &tFont);
-    static Game game; Pad pad; float acc = 0; int curLevel = 0; bool dragging = false, panning = false; float panAcc = 0; int listSel = 0, optSel = 0, nMouse = 0;
+    static Game game; Pad pad; float acc = 0; int curLevel = 0; bool dragging = false, panning = false, winRec = false; float panAcc = 0; int listSel = 0, optSel = 0, nMouse = 0;
     Screen screen = S_NAME;
     if (hasCardSave && sv.name[0] != 0) { screen = S_TITLE; snprintf(nameBuf, sizeof(nameBuf), "%s", sv.name); nameBuf[12] = 0; nameLen = (int)strlen(nameBuf); }
     for (;;) {
@@ -404,17 +428,22 @@ int main(int, char**) {
         } else if (screen == S_TITLE) {
             useSet(SET_TITLE); quadUV(tTitle, 0, 0, SW, SH, 0, 0, 640, 448);
             char who[40]; snprintf(who, sizeof(who), "JUGADOR: %s", sv.name); text(who, 10, 6, 0.9f);
-            spr(SPR_DISK_ICON, 0, DISK_CX, DISK_CY, 0);
-            if (!classic) text("X: JUGAR   TRIANGULO: OPCIONES   CUADRADO: GUARDAR", 320, 424, 0.7f, true);
+            spr(SPR_DISK_ICON, 0, DISK_CX, DISK_CY, 0); spr(SPR_CHAT_ICON, 0, CHAT_CX, CHAT_CY, 0);
+            if (!classic) text("X: JUGAR   TRIANGULO: OPCIONES   CUADRADO: GUARDAR   O: CHAT", 320, 424, 0.62f, true);
             if (!dlgActive) {
                 if ((nav.edge & (PAD_CROSS | PAD_START)) || (click && inCircle(mxp, myp, PLAY_CX, PLAY_CY, PLAY_R))) screen = S_LEVELS;
                 else if ((pad.edge & PAD_TRIANGLE) || (click && inCircle(mxp, myp, GEAR_CX, GEAR_CY, GEAR_R))) { screen = S_OPTIONS; optSel = 0; }
                 else if ((pad.edge & PAD_SQUARE) || (click && inCircle(mxp, myp, DISK_CX, DISK_CY, DISK_R))) openDisk();
+                else if ((pad.edge & PAD_CIRCLE) || (click && inCircle(mxp, myp, CHAT_CX, CHAT_CY, CHAT_R))) { screen = S_CHAT; chatT = 0; }
             }
         } else if (screen == S_LEVELS) {
             useSet(SET_LEVELS); quadUV(tLevels, 0, 0, SW, SH, 0, 0, 640, 448);
             if ((nav.edge & PAD_CROSS) || (click && inRect(mxp, myp, AB_CARD_X1, AB_CARD_Y1, AB_CARD_X2, AB_CARD_Y2))) screen = S_LIST;
             else if ((pad.edge & (PAD_CIRCLE | PAD_TRIANGLE)) || (click && inCircle(mxp, myp, BACK_CX, BACK_CY, BACK_R))) screen = S_TITLE;
+        } else if (screen == S_CHAT) {
+            useSet(SET_BG); quadUV(tBg, 0, 0, SW, SH, 0, 0, 640, 448);
+            chatT += dt; drawChat(chatT); spr(SPR_BACK_BTN, 0, BACK_CX, BACK_CY, 0);
+            if ((pad.edge & (PAD_CIRCLE | PAD_TRIANGLE)) || (click && inCircle(mxp, myp, BACK_CX, BACK_CY, BACK_R))) screen = S_TITLE;
         } else if (screen == S_OPTIONS) {
             useSet(SET_BG); quadUV(tBg, 0, 0, SW, SH, 0, 0, 640, 448);
             static int repO = 0; float ay = nav.dy != 0 ? nav.dy : nav.ly;
@@ -460,7 +489,7 @@ int main(int, char**) {
                 } else spr(SPR_LIST_LOCK, 0, cx, cy, 0, s);
             }
             spr(SPR_BACK_BTN, 0, BACK_CX, BACK_CY, 0);
-            if (pick >= 0 && levelOpen(pick)) { curLevel = pick; screen = S_GAME; useSet(SET_GAME); game.load(curLevel); acc = 0; dragging = panning = false; }
+            if (pick >= 0 && levelOpen(pick)) { curLevel = pick; screen = S_GAME; useSet(SET_GAME); game.load(curLevel); acc = 0; dragging = panning = false; winRec = false; }
             else if ((pad.edge & (PAD_CIRCLE | PAD_TRIANGLE)) || (click && inCircle(mxp, myp, BACK_CX, BACK_CY, BACK_R))) screen = S_LEVELS;
         } else {
             useSet(SET_GAME); menuPointer = false;
@@ -470,6 +499,7 @@ int main(int, char**) {
             if (pad.btn & PAD_L1) in.pan = -1;
             if (pad.btn & PAD_R1) in.pan = 1;
             bool fire = (nav.edge & PAD_CROSS) != 0;
+            bool tap = fire || mouse.pressed;                       // toque en el aire: habilidad del pajaro (azul = se divide)
             // mouse / manita: apretar sobre el pajaro y arrastrar hacia atras, soltar para lanzar; arrastrar sobre un lugar vacio mueve la camara
             float stX = mxp / SC + game.cx, stY = (myp - OY) / SC;
             if (game.phase == PH_PLAY) {
@@ -480,10 +510,13 @@ int main(int, char**) {
                 if (panning) { if (mouse.down) panAcc += -mouse.dx / SC; else panning = false; }
             } else { dragging = panning = false; }
             acc += dt;
-            while (acc >= TICK) { in.fire = fire; fire = false; in.panDx = panAcc; panAcc = 0; game.tick(in); acc -= TICK; if (!dragging) in.mouseDrag = false; }
+            while (acc >= TICK) { in.fire = fire; fire = false; in.tap = tap; tap = false; in.panDx = panAcc; panAcc = 0; game.tick(in); acc -= TICK; if (!dragging) in.mouseDrag = false; }
             drawLevel(game);
             if (game.phase != PH_PLAY) {
                 drawEnd(game, classic);
+                if (game.phase == PH_WIN && !winRec) {                      // las estrellas quedan en memoria apenas se gana (se escriben en la tarjeta solo con el disquete)
+                    winRec = true; if (game.stars > sv.stars[curLevel]) { sv.stars[curLevel] = (unsigned char)game.stars; dirty = true; }
+                }
                 bool cont = false, retry = false;
                 if (game.phaseT > 0.6f) {
                     if (nav.edge & PAD_CROSS) cont = true;
@@ -494,7 +527,7 @@ int main(int, char**) {
                 if (cont || retry) {                                  // las estrellas quedan en memoria; solo se escriben en la memory card con el disquete
                     if (game.phase == PH_WIN && game.stars > sv.stars[curLevel]) { sv.stars[curLevel] = (unsigned char)game.stars; dirty = true; }
                     if (cont) { screen = S_LIST; if (curLevel + 1 < NUM_LEVELS && game.phase == PH_WIN) listSel = curLevel + 1; }
-                    else { game.load(curLevel); acc = 0; }
+                    else { game.load(curLevel); acc = 0; winRec = false; }
                 }
             } else if (pad.edge & PAD_START) screen = S_LIST;
         }
