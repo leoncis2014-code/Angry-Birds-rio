@@ -52,13 +52,13 @@ void Game::makeObj(const LvItem& d) {
 void Game::load(int lv) {
     if (lv < 0 || lv >= NUM_LEVELS) lv = 0;
     level = lv; const LvDef& D = LEVELS[lv];
-    clearWorld(); objs.clear(); birds.clear(); dotsNew.clear(); dotsOld.clear();
+    clearWorld(); objs.clear(); birds.clear(); clones.clear(); dotsNew.clear(); dotsOld.clear();
     world = new b2World(b2Vec2(0.f, 10.f)); world->SetContactListener(lis);
     b2BodyDef gd; gd.position.Set(-100.f / PX, 510.f / PX); ground = world->CreateBody(&gd);
     b2PolygonShape gs; gs.SetAsBox(1800.f / PX, 2.f / PX); b2FixtureDef gf; gf.shape = &gs; gf.density = 2.f; gf.restitution = 0.2f; gf.friction = 0.8f; ground->CreateFixture(&gf);
-    objs.reserve(D.count + 4);
+    objs.reserve(D.count + 24);
     for (int i = 0; i < D.count; i++) makeObj(D.items[i]);
-    for (size_t i = 0; i < objs.size(); i++) { objs[i].body->GetUserData().pointer = (uintptr_t)&objs[i]; if (objs[i].kind == K_BIRD) { Bird b; b.obj = (int)i; objs[i].bird = (int)birds.size(); birds.push_back(b); } }
+    for (size_t i = 0; i < objs.size(); i++) { objs[i].body->GetUserData().pointer = (uintptr_t)&objs[i]; if (objs[i].kind == K_BIRD) { Bird b; b.obj = (int)i; b.type = (objs[i].spr == SPR_BLUE_BIRD) ? 1 : 0; objs[i].bird = (int)birds.size(); birds.push_back(b); } }
     fp[0] = D.fp[0]; fp[1] = D.fp[1]; bp[0] = D.bp[0]; bp[1] = D.bp[1];
     sling0[0] = fp[0] + (bp[0] - fp[0]) / 2; sling0[1] = fp[1]; pocket[0] = sling0[0]; pocket[1] = sling0[1];
     phase = PH_PLAY; stars = 0; phaseT = 0; cur = -1; cx = 500.f; clock = 0; introDone = false; introT = 0; camTween = -1; overT = checkT = finalT = -1; stillT = 0; pulling = false; pendingSling = -1;
@@ -75,6 +75,8 @@ void Game::startToSling(int bi) {
 }
 
 void Game::onBegin(b2Fixture* a, b2Fixture* b) {                      // primer contacto del pajaro lanzado: deja de volar y pasa a "golpeado"
+    Obj* oa = (Obj*)a->GetBody()->GetUserData().pointer; Obj* ob = (Obj*)b->GetBody()->GetUserData().pointer;
+    for (Obj* o : { oa, ob }) if (o && o->kind == K_BIRD && o->bird < 0 && o->frame == 1) o->frame = 2;       // pajaros extra del azul
     if (cur < 0 || cur >= (int)birds.size()) return;
     Bird& bd = birds[cur];
     if (bd.state != B_FLYING) return;
@@ -82,6 +84,24 @@ void Game::onBegin(b2Fixture* a, b2Fixture* b) {                      // primer 
     if (a->GetBody() != bb && b->GetBody() != bb) return;
     bd.state = B_HIT; dotsOld.clear();                                // se borra el rastro del tiro anterior
     if (cur + 1 < (int)birds.size()) pendingSling = cur + 1;          // no se puede tocar el cuerpo dentro del callback de fisica
+}
+
+bool Game::flyingOrHit() const { for (auto& b : birds) if (b.state == B_FLYING || b.state == B_HIT) return true; return false; }
+
+// el pajaro azul se divide en 3 al tocar en el aire: misma velocidad, angulos -15, 0 y +15 grados (igual que el original)
+void Game::doSplit(Bird& b) {
+    Obj src = objs[b.obj]; b2Vec2 v = src.body->GetLinearVelocity(); float sp = v.Length(), ang = atan2f(v.y, v.x);
+    int mid = b.obj; objs[mid].bird = -1; objs[mid].frame = 1; clones.push_back(mid);          // el cuerpo original queda como pajaro del medio
+    for (int k = 0; k < 3; k += 2) {
+        LvItem d; d.kind = K_BIRD; d.spr = src.spr; d.x = src.x; d.y = src.y; d.angle = src.angle; d.hw = src.hw; d.hh = src.hh;
+        makeObj(d); int idx = (int)objs.size() - 1; Obj& n = objs[idx];
+        n.body->GetUserData().pointer = (uintptr_t)&n; n.body->SetTransform(b2Vec2(src.x / PX, src.y / PX), 0.f);
+        float a2 = ang - (1 - k) * PI_F / 12.f; n.body->SetLinearVelocity(b2Vec2(sp * cosf(a2), sp * sinf(a2)));
+        n.frame = 1; n.bird = -1; clones.push_back(idx);
+        if (k == 2) { n.bird = (int)(&b - &birds[0]); b.obj = idx; clones.pop_back(); }          // el de +15 grados es el que sigue la camara
+    }
+    objs[mid].body->SetLinearVelocity(b2Vec2(sp * cosf(ang), sp * sinf(ang)));
+    b.used = true;
 }
 
 void Game::onImpulse(Obj* o, float imp) {                              // umbrales de dano del original (impulso normal)
@@ -134,6 +154,7 @@ void Game::tick(const GInput& in) {
     }
     // ---- apuntar y lanzar
     Bird* cb = (cur >= 0 && cur < (int)birds.size()) ? &birds[cur] : nullptr;
+    if (in.tap && cb && cb->state == B_FLYING && cb->type == 1 && !cb->used) doSplit(*cb);       // habilidad del azul (antes de lanzar, para que el mismo toque no cuente dos veces)
     pulling = false;
     if (cb && cb->state == B_LOADED) {
         float cxs = fp[0] + 20.f, cys = fp[1];                               // centro de la goma (name_51)
@@ -148,7 +169,7 @@ void Game::tick(const GInput& in) {
                 ang = atan2f(cys - py, cxs - px); pulling = true;
             } else dist = 0;
         } else {
-            float m = sqrtf(in.aimX * in.aimX + in.aimY * in.aimY); if (m > 1.f) m = 1.f;
+            float m = sqrtf(in.aimX * in.aimX + in.aimY * in.aimY) / 0.8f; if (m > 1.f) m = 1.f;      // la palanca rara vez llega a 1.0: con 80% ya es fuerza maxima
             if (m > 0.15f) {
                 float dx = in.aimX / sqrtf(in.aimX * in.aimX + in.aimY * in.aimY), dy = in.aimY / sqrtf(in.aimX * in.aimX + in.aimY * in.aimY);
                 dist = 75.f * m; px = cxs - dx * dist; py = cys - dy * dist;
@@ -163,6 +184,9 @@ void Game::tick(const GInput& in) {
         o.x = bx; o.y = by; o.angle = 0; o.body->SetTransform(b2Vec2(bx / PX, by / PX), 0.f);
         if (in.fire && pulling && dist > 8.f) {
             float power = dist * 0.2f;
+            if (cb->type == 1) power *= 0.5f;                                      // el azul sale con la mitad de impulso
+            for (int ci : clones) { objs[ci].broken = true; objs[ci].visible = false; }
+            clones.clear();
             dotsOld = dotsNew; dotsNew.clear(); pocket[0] = sling0[0]; pocket[1] = sling0[1];
             cb->state = B_FLYING; o.body->SetEnabled(true); o.body->SetTransform(b2Vec2(bx / PX, by / PX), 0.f);
             o.body->ApplyLinearImpulse(b2Vec2(power * cosf(ang), power * sinf(ang)), o.body->GetPosition(), true);
@@ -189,12 +213,19 @@ void Game::tick(const GInput& in) {
     // ---- pajaro quieto o dormido => se destruye (revision cada 1 s como el original)
     stillT += TICK;
     if (stillT >= 1.f) {
-        stillT = 0;
+        stillT = 0; bool any = false;
+        for (size_t k = 0; k < clones.size();) {                          // pajaros extra del azul: quietos si v < 1 despues de chocar
+            Obj& o = objs[clones[k]]; bool still = false;
+            if (!o.body) still = true; else { b2Vec2 v = o.body->GetLinearVelocity(); still = (fabsf(v.x) < 1.f && fabsf(v.y) < 1.f && o.frame == 2) || !o.body->IsAwake(); }
+            if (still) { o.broken = true; o.visible = false; clones.erase(clones.begin() + k); any = true; } else k++;
+        }
         for (size_t i = 0; i < birds.size(); i++) {
             Bird& b = birds[i]; if (b.state != B_HIT || !objs[b.obj].body) continue;
             b2Vec2 v = objs[b.obj].body->GetLinearVelocity();
-            if ((fabsf(v.x) < 0.2f && fabsf(v.y) < 0.2f) || !objs[b.obj].body->IsAwake()) { destroyBird((int)i); overT = 2.f; }
+            float lim = b.used ? 1.f : 0.2f;
+            if ((fabsf(v.x) < lim && fabsf(v.y) < lim) || !objs[b.obj].body->IsAwake()) { destroyBird((int)i); any = true; }
         }
+        if (any && clones.empty() && !flyingOrHit()) overT = 2.f;
     }
     purge();
     if (overT >= 0.f) { overT -= TICK; if (overT < 0.f) { camTween = 0.f; camFrom = cx; checkT = 2.f; } }      // 2 s despues la camara vuelve; 2 s mas y se evalua

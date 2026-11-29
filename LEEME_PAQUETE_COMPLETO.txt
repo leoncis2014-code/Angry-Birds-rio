@@ -1,0 +1,12 @@
+ANGRY BIRDS RIO PARA PS2 - PAQUETE COMPLETO (version 1.6)
+Estos 14 archivos son TODO lo que necesita el juego. Subilos juntos, reemplazando los que ya tenes.
+
+1) Descomprimi este zip.
+2) En tu repositorio (misma rama): "Add file" > "Upload files". Arrastra los 14 archivos JUNTOS:
+   Makefile, ps2_main.cpp, game.cpp, game.h, ab_niveles.h, ab_sprites.h,
+   ab_atlas.raw, ab_font.raw, ab_front.raw, ab_bg.raw, ab_back.raw, ab_mid.raw, ab_title.raw, ab_levels.raw
+3) "Commit changes". El archivo de compilacion de .github no se toca.
+4) Actions: espera la tilde verde y baja angrybirds-elf. Si falla, pegame las ultimas lineas del error.
+(Los archivos ab_level1.h y ab_msgs.raw ya no se usan; podes borrarlos si todavia estan.)
+
+Incluye: niveles 1 a 6, pajaro azul, modo clasico/consola, opciones, disquete (guardado manual), chat con cerditos.
